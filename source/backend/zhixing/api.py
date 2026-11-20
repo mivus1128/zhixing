@@ -165,11 +165,16 @@ def _in_range(stamp: str, since: str | None, until: str | None) -> bool:
 
     ``until`` 是**含当天**的:界面上填 8-18 的人指的是"到 18 号为止",
     不是"到 18 号零点"。
+
+    查询参数既可能是日期,也可能是带时区的 ISO 时间;统一只比较日期部分,
+    避免同一天的归档因字符串长度不同被排除。
     """
     day = stamp[:10]
-    if since and day < since:
+    since_day = since[:10] if since else None
+    until_day = until[:10] if until else None
+    if since_day and day < since_day:
         return False
-    if until and day > until:
+    if until_day and day > until_day:
         return False
     return True
 

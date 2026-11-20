@@ -885,7 +885,8 @@ def parse_asset_and_position(payload: Mapping[str, Any]) -> AccountReport:
     「可用资金 + 证券市值 ≫ 总资产」,而模型看见自相矛盾的账户会强制 hold,
     整轮白跑,还很难查——因为每个数字单看都像真的。
 
-    所以这里用持仓市值之和。加不出来(没有持仓行)就退回字段值,并记一笔。
+    所以这里用持仓市值之和。明确返回空持仓列表时合计为 0;
+    持仓列表或市值字段没取全时保留 None,不退回不可靠的账户字段。
     """
     check_status(payload)
     data = payload.get("Data")
@@ -900,7 +901,8 @@ def parse_asset_and_position(payload: Mapping[str, Any]) -> AccountReport:
     raw_positions = node.get("positions")
     if not isinstance(raw_positions, list):
         raw_positions = node.get("Positions")
-    if not isinstance(raw_positions, list):
+    positions_returned = isinstance(raw_positions, list)
+    if not positions_returned:
         raw_positions = []
     positions = tuple(p for p in (parse_position(i) for i in raw_positions) if p is not None)
 
@@ -910,12 +912,21 @@ def parse_asset_and_position(payload: Mapping[str, Any]) -> AccountReport:
 
     notes: list[str] = []
     values = [p.market_value for p in positions if p.market_value is not None]
-    if values:
-        securities_value: Decimal | None = sum(values, Decimal("0"))
+    securities_value: Decimal | None
+    if not positions_returned:
+        securities_value = None
+        notes.append("券商未返回有效持仓列表,证券市值未取得;未使用账户节点的 Zxsz。")
+    elif not raw_positions:
+        securities_value = Decimal("0")
+        notes.append("券商明确返回空持仓列表,证券市值按持仓市值合计为 0;未使用账户节点的 Zxsz。")
+    elif not positions:
+        securities_value = None
+        notes.append("持仓列表没有可识别的证券行,证券市值未取得;未使用账户节点的 Zxsz。")
+    elif len(values) == len(positions):
+        securities_value = sum(values, Decimal("0"))
     else:
-        securities_value = number_of(node, ["Zxsz", "totalSecMkval", "证券市值"])
-        if positions:
-            notes.append("持仓行没有市值字段,证券市值退回用账户节点的 Zxsz,该字段实测不可靠。")
+        securities_value = None
+        notes.append("持仓市值字段不完整,证券市值未取得;未使用账户节点的 Zxsz。")
 
     return AccountReport(
         account_id_masked=mask_account_id(account_id),

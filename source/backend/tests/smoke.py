@@ -1675,7 +1675,7 @@ check("周末不是交易日",
       tradingdays.is_trading_day(_date(2026, 8, 22)) is False)
 check("**查不到的年份当场报错,不退回工作日判断**"
       "(悄悄退回的坏处不是会错,是错了没人知道)",
-      _raises(tradingdays.CalendarError, lambda: tradingdays.is_trading_day(_date(2027, 3, 2))))
+      _raises(tradingdays.CalendarError, lambda: tradingdays.is_trading_day(_date(2028, 3, 2))))
 check("校验层和调度层共用同一份日历,没有第二个事实来源",
       guards.default_is_trading_day is scheduler.default_is_trading_day
       and guards.default_is_trading_day(_date(2026, 2, 17)) is False)
@@ -1685,8 +1685,8 @@ check("2026 日历已对照国务院办公厅权威通知核实,来源能复查"
       and "gov.cn/zhengce/zhengceku/202511/content_7047091.htm" in CALENDAR_2026.source
       and tradingdays.assert_ready_for_live(2026) is None)
 check("缺年份在启动时就能问出来,不用等到那天早上九点半",
-      _raises(tradingdays.CalendarError, lambda: tradingdays.assert_covers(2026, 2027))
-      and tradingdays.assert_covers(2026) is None)
+      _raises(tradingdays.CalendarError, lambda: tradingdays.assert_covers(2026, 2028))
+      and tradingdays.assert_covers(2026, 2027) is None)
 check("周末混进休市日表会被拒(那是照放假安排整段抄的信号)",
       _raises(tradingdays.CalendarError,
               lambda: tradingdays.YearCalendar(
@@ -1752,7 +1752,7 @@ CAL_RESULT = runner.Runner(
     caller=_ScriptedCaller(),
     target=OPENAI,
     source=_RoundSource(),
-    clock=lambda: datetime(2027, 8, 17, 10, 0, 0),   # 日历里没有 2027
+    clock=lambda: datetime(2028, 8, 17, 10, 0, 0),   # 日历里没有 2028
 ).run_round()
 CAL_ARCHIVED = json.loads(CAL_RESULT.path.read_text(encoding="utf-8"))
 

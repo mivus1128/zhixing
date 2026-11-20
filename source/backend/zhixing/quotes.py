@@ -405,6 +405,44 @@ def is_today(bars: Sequence[Bar], today: date) -> bool:
     return bool(bars) and bars[-1].day == today.isoformat()
 
 
+#: 挂在 ``MarketData.as_entry()`` 上的行情口径说明。
+#:
+#: 腾讯前复权日线(``fqkline``)对 ETF 只返回 2 位小数,而实时快照返回 3 位小数。
+#: 2026-10~11 线上归档复盘证实:模型会把每日必然存在的 0.001~0.005 舍入差当成
+#: "数据口径矛盾",写进改判条件并永久拒买。盘中用快照对齐当日 K 线价格、并对
+#: 历史日线的 2 位精度作出显式声明,可以同时消除当日价格分歧与模型误判。
+MARKET_DATA_NOTE = (
+    "当日日线价格(开/高/低/收)已按当前盘中实时快照对齐(收为盘中最新价);"
+    "历史日线由腾讯源提供,ETF 历史日线可能仅保留 2 位小数而快照为 3 位小数,"
+    "±0.005 属于正常源精度舍入,不是数据异常。"
+)
+
+
+def reconcile_today_bar(
+    quote: Quote, bars: tuple[Bar, ...], today: date
+) -> tuple[Bar, ...]:
+    """盘中用实时快照的 3 位精确价对齐当日 K 线,消除快照与当日日线的尾数分歧。
+
+    **纯函数。** 只在最新一根日线确实是 ``today`` 且快照有 ``last_price`` 时替换
+    其开/收/高/低/涨跌幅;成交量等字段保持日线原值以延续历史同口径序列。
+    """
+    if not is_today(bars, today) or quote.last_price is None:
+        return bars
+    last = bars[-1]
+    aligned = Bar(
+        day=last.day,
+        open=quote.open if quote.open is not None else last.open,
+        close=quote.last_price,
+        high=quote.high if quote.high is not None else last.high,
+        low=quote.low if quote.low is not None else last.low,
+        volume=last.volume,
+        amount=last.amount,
+        change_pct=quote.change_pct if quote.change_pct is not None else last.change_pct,
+        turnover_pct=last.turnover_pct,
+    )
+    return (*bars[:-1], aligned)
+
+
 # ---------------------------------------------------------------------------
 #  碰
 # ---------------------------------------------------------------------------
@@ -516,6 +554,7 @@ class MarketData:
             "是否当日行情": self.quote_is_today,
             "行情状态": "当日行情" if self.quote_is_today else
                         f"非当日行情:数据源最新交易日为 {self.bars[-1].day if self.bars else '未知'}",
+            "口径说明": MARKET_DATA_NOTE,
             "日线根数": len(self.bars),
             "近期日线": [b.as_entry() for b in self.bars[-bars:]],
         }
@@ -564,8 +603,10 @@ def fetch(
         if index:
             logger.info("%s%s 的行情由备源「%s」提供(前面的源:%s)",
                         market, symbol, name, ";".join(problems))
-        return MarketData(quote=quote, bars=bars,
-                          quote_is_today=is_today(bars, today or date.today()))
+        ref_day = today or date.today()
+        aligned = reconcile_today_bar(quote, bars, ref_day)
+        return MarketData(quote=quote, bars=aligned,
+                          quote_is_today=is_today(aligned, ref_day))
     raise QuoteError(f"{market}{symbol} 的行情所有源都取不到 —— " + ";".join(problems))
 
 
@@ -573,12 +614,12 @@ __all__ = [
     "TENCENT_QUOTE_URL", "TENCENT_KLINE_URL",
     "EASTMONEY_QUOTE_ENDPOINTS", "EASTMONEY_KLINE_ENDPOINT",
     "HEADERS", "DEFAULT_TIMEOUT", "DEFAULT_KLINE_LIMIT",
-    "MIN_KLINE_ROWS", "SCALE_TOLERANCE", "SOURCES",
+    "MIN_KLINE_ROWS", "SCALE_TOLERANCE", "SOURCES", "MARKET_DATA_NOTE",
     "QuoteError", "Bar", "Quote", "MarketData",
     "tencent_symbol", "secid", "price_factor", "scaled", "plain",
     "parse_tencent_quote", "parse_tencent_klines",
     "parse_eastmoney_quote", "parse_eastmoney_klines",
-    "verify_scale", "is_today",
+    "verify_scale", "is_today", "reconcile_today_bar",
     "fetch_tencent_quote", "fetch_tencent_klines",
     "fetch_eastmoney_quote", "fetch_eastmoney_klines", "fetch",
 ]

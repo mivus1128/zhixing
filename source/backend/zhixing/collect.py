@@ -223,9 +223,38 @@ def account_entry(
         }
     return {
         "取到了": True,
-        "账户": report.as_summary(),
+        "账户": model_account_summary(report),
         "当日流水": activity if activity is not None else {"取到了": False, "原因": "未采集。"},
     }
+
+
+#: 给模型那份账户摘要里**不放**的字段。界面那份(``account.json``)照旧全给。
+MODEL_HIDDEN_ACCOUNT_FIELDS: tuple[str, ...] = ("资金余额",)
+
+MODEL_CASH_NOTE = "可用资金已包含天天宝自动理财的余额,即可下单金额;核对资金以可用资金为准。"
+
+
+def model_account_summary(report: em.AccountReport) -> dict[str, Any]:
+    """喂给模型的账户摘要。和 ``as_summary()`` 只差 ``资金余额`` 一项。
+
+    ## 为什么拿掉资金余额
+
+    这个账户的闲钱每晚自动转进天天宝,所以 ``Zjye`` 只剩证券账户里转不走
+    的零头:前一交易日有成交就是 0.1,没有就是 0。2026-08-24 至 10-13 的
+    33 个交易日逐日对过,无一例外;使用者也确认了天天宝。
+
+    模型看见「可用资金为正 / 资金余额 0」会当成账目矛盾。2026-10-08 起
+    每轮 19 个标的里有 12—19 个把"资金口径待核实"写进理由或风险,当成不买
+    的依据——一个我们自己都说不清含义的字段,在替模型制造疑点。
+
+    所以只从模型这份里拿掉,并补一句说明。界面那份不动:人看得懂零头,
+    排查时也还用得着。
+    """
+    summary = report.as_summary()
+    for name in MODEL_HIDDEN_ACCOUNT_FIELDS:
+        summary.pop(name, None)
+    summary["说明"] = [*summary.get("说明", ()), MODEL_CASH_NOTE]
+    return summary
 
 
 def market_entry(items: list[ObjectData], *, today: date) -> list[dict[str, Any]]:

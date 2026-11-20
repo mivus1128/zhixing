@@ -126,7 +126,44 @@ _2026 = YearCalendar(
 )
 
 
-_CALENDARS: dict[int, YearCalendar] = {c.year: c for c in (_2026,)}
+#: 2027 年逐日对照国务院办公厅《关于2027年部分节假日安排的通知》(国办发明电〔2026〕10号)。
+#: 只列周一到周五的放假日;周末调休补班记在 makeup_workdays 备查,不作为交易日。
+_2027 = YearCalendar(
+    year=2027,
+    holidays=frozenset({
+        # 元旦(1/1 周五至 1/3 周日;周末不列)
+        date(2027, 1, 1),
+        # 春节(2/5 除夕周五至 2/13 周六;周末不列)
+        date(2027, 2, 5),
+        date(2027, 2, 8), date(2027, 2, 9), date(2027, 2, 10),
+        date(2027, 2, 11), date(2027, 2, 12),
+        # 清明(4/3 周六至 4/5 周一;周末不列)
+        date(2027, 4, 5),
+        # 劳动节(5/1 周六至 5/5 周三;周末不列)
+        date(2027, 5, 3), date(2027, 5, 4), date(2027, 5, 5),
+        # 端午(6/9 周三)
+        date(2027, 6, 9),
+        # 中秋(9/15 周三)
+        date(2027, 9, 15),
+        # 国庆(10/1 周五至 10/7 周四;10/2、10/3 周末不列)
+        date(2027, 10, 1),
+        date(2027, 10, 4), date(2027, 10, 5), date(2027, 10, 6), date(2027, 10, 7),
+    }),
+    makeup_workdays=frozenset({
+        date(2027, 1, 31),
+        date(2027, 2, 14),
+        date(2027, 5, 8),
+        date(2027, 9, 26),
+        date(2027, 10, 9),
+    }),
+    verified=True,
+    source=(
+        "国务院办公厅《关于2027年部分节假日安排的通知》(国办发明电〔2026〕10号)"
+    ),
+)
+
+
+_CALENDARS: dict[int, YearCalendar] = {c.year: c for c in (_2026, _2027)}
 
 
 def register(calendar: YearCalendar) -> None:

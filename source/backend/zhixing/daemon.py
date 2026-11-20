@@ -339,8 +339,8 @@ def main(argv: list[str] | None = None) -> int:
         # 只提醒。到年底 45 天内它会自动变成上面那道硬门槛。
         logger.warning(
             "还没有 %d 年的交易日历。假期安排一般当年 11 月发布,"
-            "发布后要补进 tradingdays.py —— 到 12 月中旬还没补,本进程会拒绝启动。",
-            today.year + 1,
+            "发布后要补进 tradingdays.py —— 年底前 %d 天(11 月中旬)起还没补,本进程会拒绝启动。",
+            today.year + 1, tradingdays.NEXT_YEAR_REQUIRED_WITHIN,
         )
     if tradingdays.covers(today.year) and not tradingdays.calendar_for(today.year).verified:
         logger.warning(
