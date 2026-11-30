@@ -136,6 +136,9 @@ class PromptsContractTests(unittest.TestCase):
         self.assertIn("尚未收盘", prompts.SYSTEM_PROMPT)
         self.assertIn("±0.005", prompts.SYSTEM_PROMPT)
         self.assertIn("已废止", prompts.HISTORY_NOTE)
+        # 确认系统提示词保持纯客观中性,不含具体方向或策略引导
+        for nudging in ("踏空风险", "不逆势抄底", "小仓位分批建仓", "MACD 动能为正"):
+            self.assertNotIn(nudging, prompts.SYSTEM_PROMPT)
 
 
 class TradingDays2027Tests(unittest.TestCase):
