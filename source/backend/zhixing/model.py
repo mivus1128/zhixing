@@ -51,6 +51,10 @@ ACTING = ("buy", "sell", "cancel")
 #: 支持的线上格式。
 PROTOCOLS = ("openai_chat", "anthropic_messages")
 
+#: 支持的推理强度(OpenAI chat completions 的 ``reasoning_effort``)。
+#: None / 空串表示不传该字段,由模型侧自行决定默认档位。
+REASONING_EFFORTS = ("low", "medium", "high")
+
 
 class ModelError(RuntimeError):
     """模型层出错。**只用于结构性错误**(协议不支持、回复不是 JSON 等),
@@ -92,6 +96,8 @@ class ModelTarget:
     #: 知行 不需要逐字显示,开流式纯粹是为了能连上;收完照样一次性交给
     #: ``parse_judgment``,见 ``merge_stream``。
     stream: bool = True
+    #: 推理强度(``low`` / ``medium`` / ``high``)。None 表示不传,走模型默认档。
+    reasoning_effort: str | None = None
 
     def __post_init__(self) -> None:
         if self.protocol not in PROTOCOLS:
@@ -100,6 +106,10 @@ class ModelTarget:
             )
         if not self.name.strip() or not self.provider.strip():
             raise ModelError("ModelTarget 的 name / provider 不能为空,它们要进归档")
+        if self.reasoning_effort is not None and self.reasoning_effort not in REASONING_EFFORTS:
+            raise ModelError(
+                f"不认识的推理强度 {self.reasoning_effort!r},支持:{'、'.join(REASONING_EFFORTS)}"
+            )
         if self.stream and self.protocol == "anthropic_messages":
             # 在配置的时候就炸,不留到跑一半再炸。
             #
@@ -113,12 +123,15 @@ class ModelTarget:
 
     def as_public(self) -> dict[str, Any]:
         """可以随便打印、随便入档的视图。本来就没有机密,这里只是把它写明白。"""
-        return {
+        out: dict[str, Any] = {
             "model": self.name,
             "llm_provider": self.provider,
             "base_url": self.base_url,
             "protocol": self.protocol,
         }
+        if self.reasoning_effort:
+            out["reasoning_effort"] = self.reasoning_effort
+        return out
 
 
 # ---------------------------------------------------------------------------
@@ -250,6 +263,8 @@ def build_request(
             body["temperature"] = target.temperature
         if target.max_tokens is not None:
             body["max_tokens"] = target.max_tokens
+        if target.reasoning_effort:
+            body["reasoning_effort"] = target.reasoning_effort
         if target.stream:
             body["stream"] = True
         return body
@@ -581,7 +596,7 @@ def parse_judgment(
 
 
 __all__ = [
-    "ACTIONS", "ACTING", "PROTOCOLS", "ModelError",
+    "ACTIONS", "ACTING", "PROTOCOLS", "REASONING_EFFORTS", "ModelError",
     "ModelTarget", "ModelUsage", "Problem",
     "RawInstruction", "Judgment", "Reply",
     "build_request", "parse_reply", "merge_stream", "parse_judgment", "strip_fence",

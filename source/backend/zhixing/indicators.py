@@ -259,6 +259,13 @@ class Indicators:
     ma10: float | None = None
     ma20: float | None = None
     ma60: float | None = None
+    ma120: float | None = None
+    ma250: float | None = None
+    dist_ma20_pct: float | None = None
+    ma20_slope_5d: float | None = None
+    vol_ma5: float | None = None
+    vol_ma20: float | None = None
+    vol_ratio_5_20: float | None = None
     dif: float | None = None
     dea: float | None = None
     macd_hist: float | None = None
@@ -276,6 +283,9 @@ class Indicators:
     change_5d: float | None = None
     change_20d: float | None = None
     change_60d: float | None = None
+    change_120d: float | None = None
+    change_250d: float | None = None
+    pos_250d_pct: float | None = None
     bars_used: int = 0
     notes: tuple[str, ...] = ()
 
@@ -286,7 +296,21 @@ class Indicators:
         我们没算;填 0 会让它以为算出来是 0。两者都比一个明写的 null 坏。
         """
         return {
-            "均线": {"MA5": self.ma5, "MA10": self.ma10, "MA20": self.ma20, "MA60": self.ma60},
+            "均线": {
+                "MA5": self.ma5,
+                "MA10": self.ma10,
+                "MA20": self.ma20,
+                "MA60": self.ma60,
+                "MA120": self.ma120,
+                "MA250": self.ma250,
+                "价格相对MA20%": self.dist_ma20_pct,
+                "MA20斜率5日%": self.ma20_slope_5d,
+            },
+            "量能": {
+                "VOL_MA5": self.vol_ma5,
+                "VOL_MA20": self.vol_ma20,
+                "量能倍率": self.vol_ratio_5_20,
+            },
             "MACD": {"DIF": self.dif, "DEA": self.dea, "柱": self.macd_hist,
                      "口径": "12/26/9,柱=DIF-DEA(未乘2)"},
             "KDJ": {"K": self.k, "D": self.d, "J": self.j, "口径": "9/3/3,国内 SMA 平滑"},
@@ -295,8 +319,14 @@ class Indicators:
             "RSI": {"RSI6": self.rsi6, "RSI14": self.rsi14},
             "ATR14": self.atr14,
             "年化波动率%": self.volatility,
-            "区间涨跌幅%": {"近5日": self.change_5d, "近20日": self.change_20d,
-                            "近60日": self.change_60d},
+            "区间涨跌幅%": {
+                "近5日": self.change_5d,
+                "近20日": self.change_20d,
+                "近60日": self.change_60d,
+                "近120日": self.change_120d,
+                "近250日": self.change_250d,
+            },
+            "近250日区间位置%": self.pos_250d_pct,
             "参与计算的日线根数": self.bars_used,
             "未能计算的项": list(self.notes),
         }
@@ -314,11 +344,13 @@ def compute(bars: Sequence[Any]) -> Indicators:
     closes: list[float] = []
     highs: list[float] = []
     lows: list[float] = []
+    volumes: list[float | None] = []
     dropped = 0
     for bar in bars:
         close = _f(getattr(bar, "close", None))
         high = _f(getattr(bar, "high", None))
         low = _f(getattr(bar, "low", None))
+        volume = _f(getattr(bar, "volume", None))
         if close is None:
             dropped += 1
             continue
@@ -327,6 +359,7 @@ def compute(bars: Sequence[Any]) -> Indicators:
         # (会算小),不会让它们错位。比整行丢掉损失小。
         highs.append(high if high is not None else close)
         lows.append(low if low is not None else close)
+        volumes.append(volume)
 
     notes: list[str] = []
     if dropped:
@@ -347,11 +380,34 @@ def compute(bars: Sequence[Any]) -> Indicators:
         return closes[-(n + 1)] if len(closes) > n else None
 
     last = closes[-1] if closes else None
+    ma20 = moving_average(closes, 20)
+    ma20_prev5 = moving_average(closes[:-5], 20) if len(closes) >= 25 else None
+    vol_ma5 = moving_average(volumes, 5)
+    vol_ma20 = moving_average(volumes, 20)
+    vol_ratio_5_20 = (
+        _round(vol_ma5 / vol_ma20)
+        if (vol_ma5 is not None and vol_ma20 not in (None, 0))
+        else None
+    )
+    pos_250d_pct: float | None = None
+    if last is not None and len(closes) >= 250:
+        hi250 = max(highs[-250:])
+        lo250 = min(lows[-250:])
+        if hi250 > lo250:
+            pos_250d_pct = _round((last - lo250) / (hi250 - lo250) * 100)
+
     return Indicators(
         ma5=moving_average(closes, 5),
         ma10=moving_average(closes, 10),
-        ma20=moving_average(closes, 20),
+        ma20=ma20,
         ma60=moving_average(closes, 60),
+        ma120=moving_average(closes, 120),
+        ma250=moving_average(closes, 250),
+        dist_ma20_pct=pct_change(last, ma20),
+        ma20_slope_5d=pct_change(ma20, ma20_prev5),
+        vol_ma5=vol_ma5,
+        vol_ma20=vol_ma20,
+        vol_ratio_5_20=vol_ratio_5_20,
         dif=dif, dea=dea, macd_hist=hist,
         k=k, d=d, j=j,
         boll_mid=mid, boll_upper=upper, boll_lower=lower, boll_percent_b=pb,
@@ -361,6 +417,9 @@ def compute(bars: Sequence[Any]) -> Indicators:
         change_5d=pct_change(last, back(5)),
         change_20d=pct_change(last, back(20)),
         change_60d=pct_change(last, back(60)),
+        change_120d=pct_change(last, back(120)),
+        change_250d=pct_change(last, back(250)),
+        pos_250d_pct=pos_250d_pct,
         bars_used=len(closes),
         notes=tuple(notes),
     )

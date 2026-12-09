@@ -110,6 +110,7 @@ class ModelSettings:
     provider: str = ""
     protocol: str = "openai_chat"
     secret: str = ""
+    reasoning_effort: str = ""
 
     def as_public(self) -> dict[str, Any]:
         return {
@@ -117,6 +118,7 @@ class ModelSettings:
             "模型": self.name,
             "提供方": self.provider,
             "协议": self.protocol,
+            "推理强度": self.reasoning_effort,
             "密钥": mask_secret(self.secret),
             "传输": self.transport(),
         }
@@ -158,6 +160,7 @@ class ModelSettings:
             base_url=self.endpoint,
             protocol=self.protocol,
             stream=self.protocol == "openai_chat",
+            reasoning_effort=self.reasoning_effort or None,
         )
 
 
@@ -463,6 +466,7 @@ class Store:
             provider=str(raw.get("提供方", "")),
             protocol=str(raw.get("协议", "openai_chat")),
             secret=secret,
+            reasoning_effort=str(raw.get("推理强度", "") or "").strip(),
         )
 
     def save_model(self, settings: ModelSettings) -> None:
@@ -472,15 +476,15 @@ class Store:
         两处长得一样不是重复,是**同一条规矩的两次落实**。哪天要加第三个
         带密钥的配置,照抄这一份,而不是发明一个新写法。
         """
-        _write_json(
-            self.model_path,
-            {
-                "接口地址": settings.endpoint,
-                "模型": settings.name,
-                "提供方": settings.provider,
-                "协议": settings.protocol,
-            },
-        )
+        payload: dict[str, Any] = {
+            "接口地址": settings.endpoint,
+            "模型": settings.name,
+            "提供方": settings.provider,
+            "协议": settings.protocol,
+        }
+        if settings.reasoning_effort:
+            payload["推理强度"] = settings.reasoning_effort
+        _write_json(self.model_path, payload)
         if settings.secret:
             self.model_secret_path.parent.mkdir(parents=True, exist_ok=True)
             self.model_secret_path.write_text(settings.secret, encoding="utf-8")

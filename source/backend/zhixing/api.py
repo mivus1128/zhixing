@@ -850,6 +850,11 @@ def put_model(app: App, req: Request) -> Response:
     name = str(body.get("模型") or "").strip()
     provider = str(body.get("提供方") or "").strip()
     protocol = str(body.get("协议") or "openai_chat").strip()
+    current = app.store.model()
+    if "推理强度" in body:
+        reasoning_effort = str(body.get("推理强度") or "").strip()
+    else:
+        reasoning_effort = current.reasoning_effort
 
     问题: list[tuple[str, str]] = []
     if not endpoint:
@@ -865,6 +870,11 @@ def put_model(app: App, req: Request) -> Response:
             "UNKNOWN_PROTOCOL",
             f"协议只能是 {' / '.join(model.PROTOCOLS)},收到 {protocol!r}。",
         ))
+    if reasoning_effort and reasoning_effort not in model.REASONING_EFFORTS:
+        问题.append((
+            "INVALID_REASONING_EFFORT",
+            f"推理强度只能是留空或 {' / '.join(model.REASONING_EFFORTS)},收到 {reasoning_effort!r}。",
+        ))
 
     if 问题:
         return fail(
@@ -873,7 +883,6 @@ def put_model(app: App, req: Request) -> Response:
         )
 
     submitted = str(body.get("密钥") or "").strip()
-    current = app.store.model()
     if not (submitted or current.secret):
         return fail(400, "SECRET_REQUIRED", "还没有配置过密钥,这次必须填。")
 
@@ -882,6 +891,7 @@ def put_model(app: App, req: Request) -> Response:
         state.ModelSettings(
             endpoint=endpoint, name=name, provider=provider, protocol=protocol,
             secret=submitted or current.secret,
+            reasoning_effort=reasoning_effort,
         )
     )
     logger.info(
