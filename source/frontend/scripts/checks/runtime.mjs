@@ -92,7 +92,23 @@ assert(new Set(schedule.时点).size === 6, '六个调度时点不得重复')
 assert(JSON.stringify(schedule.时点) === JSON.stringify([...schedule.时点].sort()), '调度时点必须按时间升序')
 
 const captcha = assertSuccess(captchaFixture, '验证码 fixture 必须是成功响应')
-assert(captcha.密钥.includes('****'), '验证码密钥必须始终是脱敏值')
+assert(
+  JSON.stringify(Object.keys(captcha).sort()) ===
+    JSON.stringify(['接口地址', '模型', '识别方式', '密钥', '备用识别'].sort()),
+  '验证码主配置必须恰好返回五个契约字段',
+)
+assert(['vision', 'ttshitu', 'chaojiying'].includes(captcha.识别方式), '主识别方式必须是契约允许值')
+assert(captcha.密钥.includes('****'), '验证码主密钥必须始终是脱敏值')
+assert(Array.isArray(captcha.备用识别), '备用识别必须始终是数组')
+for (const backup of captcha.备用识别) {
+  assert(
+    JSON.stringify(Object.keys(backup).sort()) ===
+      JSON.stringify(['接口地址', '模型', '识别方式', '密钥'].sort()),
+    '每条备用识别必须恰好返回四个契约字段',
+  )
+  assert(['vision', 'ttshitu', 'chaojiying'].includes(backup.识别方式), '备用识别方式必须是契约允许值')
+  assert(backup.密钥.includes('****'), '备用识别密钥必须始终是脱敏值')
+}
 assert(!JSON.stringify(captchaFixture).includes('sk-plain'), '验证码 fixture 不得包含明文密钥')
 const brokerSettings = assertSuccess(brokerSettingsFixture, '券商配置 fixture 必须是成功响应')
 assert(
@@ -153,28 +169,117 @@ assertFailure(
 assert(JSON.stringify(initialSchedule.时点) !== JSON.stringify(nextTimes), '调度写入测试必须真的改变状态')
 
 const beforeCaptcha = assertSuccess(await runtimeApi.getCaptcha(), 'fixture API 必须能读取验证码配置')
+const blankBackupSecrets = beforeCaptcha.备用识别.map((recognizer) => ({
+  接口地址: recognizer.接口地址,
+  模型: recognizer.模型,
+  识别方式: recognizer.识别方式,
+  密钥: '',
+}))
 assertSuccess(
   await runtimeApi.putCaptcha({
     接口地址: 'https://captcha.example.invalid/v2',
     模型: 'demo-captcha-next',
+    识别方式: 'vision',
     密钥: '',
+    备用识别: blankBackupSecrets,
   }),
-  '密钥留空时验证码 PUT 必须成功',
+  '主密钥和原顺序备用密钥留空时验证码 PUT 必须成功',
 )
 const afterBlankSecret = assertSuccess(await runtimeApi.getCaptcha(), '空密钥 PUT 后配置必须可读取')
 assert(afterBlankSecret.密钥 === beforeCaptcha.密钥, '密钥留空必须保留原脱敏值')
+assert(
+  JSON.stringify(afterBlankSecret.备用识别.map((recognizer) => recognizer.密钥)) ===
+    JSON.stringify(beforeCaptcha.备用识别.map((recognizer) => recognizer.密钥)),
+  '备用项保持原顺序时，空密钥必须逐项保留原脱敏值',
+)
 const submittedPlaceholder = 'fixture-secret-placeholder-zz99'
+const submittedBackupPlaceholder = 'fixture-backup-placeholder-yy88'
 assertSuccess(
   await runtimeApi.putCaptcha({
     接口地址: afterBlankSecret.接口地址,
     模型: afterBlankSecret.模型,
+    识别方式: afterBlankSecret.识别方式,
     密钥: submittedPlaceholder,
+    备用识别: afterBlankSecret.备用识别.map((recognizer, index) => ({
+      接口地址: recognizer.接口地址,
+      模型: recognizer.模型,
+      识别方式: recognizer.识别方式,
+      密钥: index === 0 ? submittedBackupPlaceholder : '',
+    })),
   }),
-  '填写新密钥时验证码 PUT 必须成功',
+  '填写主密钥或备用密钥时验证码 PUT 必须成功',
 )
 const afterSecretChange = assertSuccess(await runtimeApi.getCaptcha(), '覆盖密钥后配置必须可读取')
 assert(afterSecretChange.密钥 === 'sk-****zz99', '覆盖后只允许返回脱敏密钥')
+assert(afterSecretChange.备用识别[0].密钥 === 'sk-****yy88', '备用密钥覆盖后只允许返回脱敏值')
 assert(!JSON.stringify(afterSecretChange).includes(submittedPlaceholder), 'GET 不得回显刚提交的明文密钥')
+assert(!JSON.stringify(afterSecretChange).includes(submittedBackupPlaceholder), 'GET 不得回显刚提交的备用明文密钥')
+
+const beforeInvalidBackup = structuredClone(afterSecretChange)
+assertFailure(
+  await runtimeApi.putCaptcha({
+    接口地址: afterSecretChange.接口地址,
+    模型: afterSecretChange.模型,
+    识别方式: afterSecretChange.识别方式,
+    密钥: '',
+    备用识别: [
+      ...afterSecretChange.备用识别.map((recognizer) => ({ ...recognizer, 密钥: '' })),
+      {
+        接口地址: 'https://new-backup.example.invalid/v1',
+        模型: 'new-backup-model',
+        识别方式: 'vision',
+        密钥: '',
+      },
+    ],
+  }),
+  '新增备用项不填写密钥必须拒绝',
+)
+assert(
+  JSON.stringify(assertSuccess(await runtimeApi.getCaptcha(), '新增备用失败后配置必须可读')) ===
+    JSON.stringify(beforeInvalidBackup),
+  '新增备用失败不得污染原配置',
+)
+
+assertFailure(
+  await runtimeApi.putCaptcha({
+    接口地址: afterSecretChange.接口地址,
+    模型: afterSecretChange.模型,
+    识别方式: afterSecretChange.识别方式,
+    密钥: '',
+    备用识别: [...afterSecretChange.备用识别].reverse().map((recognizer) => ({
+      ...recognizer,
+      密钥: '',
+    })),
+  }),
+  '调换已有备用项时不得错位沿用空密钥',
+)
+
+assertSuccess(
+  await runtimeApi.putCaptcha({
+    接口地址: afterSecretChange.接口地址,
+    模型: afterSecretChange.模型,
+    识别方式: afterSecretChange.识别方式,
+    密钥: '',
+    备用识别: [],
+  }),
+  '空备用数组必须按当前后端契约表示不修改',
+)
+assert(
+  assertSuccess(await runtimeApi.getCaptcha(), '空备用数组写入后配置必须可读').备用识别.length ===
+    afterSecretChange.备用识别.length,
+  '空备用数组不得误清空已有备用服务',
+)
+
+assertFailure(
+  await runtimeApi.putCaptcha({
+    接口地址: afterSecretChange.接口地址,
+    模型: afterSecretChange.模型,
+    识别方式: 'unknown-provider',
+    密钥: '',
+    备用识别: blankBackupSecrets,
+  }),
+  '未知识别方式必须拒绝',
+)
 
 const beforeBroker = assertSuccess(await runtimeApi.getBrokerSettings(), 'fixture API 必须能读取券商配置')
 assertSuccess(
@@ -372,7 +477,12 @@ assertFailure(
   await writeFailureApi.putCaptcha({
     接口地址: 'https://captcha.example.invalid/v3',
     模型: 'changed',
+    识别方式: 'vision',
     密钥: '',
+    备用识别: captchaBeforeFailure.备用识别.map((recognizer) => ({
+      ...recognizer,
+      密钥: '',
+    })),
   }),
   '验证码写失败必须返回 ok:false',
 )
@@ -509,6 +619,12 @@ const modelSectionSource = sourceSection(
   'function BrokerSettingsSection()',
   '模型配置',
 )
+const captchaSectionSource = sourceSection(
+  runtimePageSource,
+  'interface CaptchaRecognizerIdentity',
+  'interface ModelSettingsProblem',
+  '验证码配置',
+)
 const brokerSectionSource = sourceSection(
   runtimePageSource,
   'function BrokerSettingsSection()',
@@ -523,6 +639,19 @@ for (const forbiddenControl of ['一键全自动', '刷新数据', '采集账户
 assert(runtimePageSource.includes('reason.trim()'), '无人值守原因必须 trim 后校验')
 assert(runtimePageSource.includes('required'), '无人值守原因输入必须保留浏览器必填约束')
 assert(runtimePageSource.includes('disabled={!canSubmit}'), '原因未填或目标无效时提交按钮必须禁用')
+for (const method of ['vision', 'ttshitu', 'chaojiying']) {
+  assert(captchaSectionSource.includes(`value: '${method}'`), `验证码配置必须提供 ${method} 识别方式`)
+}
+assert(captchaSectionSource.includes('备用识别: backups.map'), '验证码 PUT 必须显式提交备用识别数组')
+assert(captchaSectionSource.includes('+ 添加备用服务'), '验证码配置必须支持追加备用服务')
+assert(captchaSectionSource.includes('移除未保存项'), '未提交的备用服务必须可以撤销')
+assert(captchaSectionSource.includes('已保存项目必须保持顺序'), '界面必须说明已保存备用项的顺序约束')
+assert(captchaSectionSource.includes('value={newSecret}'), '主识别密码框必须只绑定新的输入值')
+assert(captchaSectionSource.includes('value={draft.newSecret}'), '备用识别密码框必须只绑定新的输入值')
+assert(!captchaSectionSource.includes('value={currentSecret}'), '主识别脱敏密钥不得回填到输入框')
+assert(!captchaSectionSource.includes('value={draft.currentSecret}'), '备用脱敏密钥不得回填到输入框')
+assert(captchaSectionSource.includes("setNewSecret('')"), '读取或保存后主识别密码框必须清空')
+assert(captchaSectionSource.includes("newSecret: ''"), '读取或保存后备用密码框必须清空')
 assert(modelSectionSource.includes('type="password"'), '模型新密钥必须使用 password 输入')
 assert(modelSectionSource.includes('placeholder="留空表示不修改"'), '模型密钥输入必须明确留空不修改')
 assert(modelSectionSource.includes('value={newSecret}'), '模型密码框必须只绑定新的输入值')
@@ -555,4 +684,4 @@ assert(runtimeCss.includes('.usage-cache-health.is-warning'), '样式必须包�
 assert(runtimeCss.includes('.usage-cache-health.is-critical'), '样式必须包含极低命中视觉警示')
 assert(!componentSource.includes('¥'), '契约未提供金额字段时不得自行估算人民币成本')
 
-console.log('运行页检查通过：设置写入、模型脱敏、传输提示、用量空态与低缓存警示均已覆盖。')
+console.log('运行页检查通过：验证码主备链路、设置写入、模型脱敏、传输提示与用量警示均已覆盖。')

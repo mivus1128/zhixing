@@ -1,9 +1,11 @@
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import {
   api,
   apiErrorMessages,
   type BrokerSettingsInput,
+  type CaptchaRecognitionMethod,
+  type CaptchaRecognizerSettings,
   type CaptchaSettingsInput,
   type ModelSettingsDraft,
 } from '../api'
@@ -366,12 +368,58 @@ function ScheduleSection() {
   )
 }
 
+interface CaptchaRecognizerIdentity {
+  endpoint: string
+  model: string
+  method: CaptchaRecognitionMethod
+}
+
+interface CaptchaBackupDraft extends CaptchaRecognizerIdentity {
+  id: string
+  currentSecret: string
+  newSecret: string
+  original: CaptchaRecognizerIdentity | null
+}
+
+const captchaMethods: ReadonlyArray<{
+  value: CaptchaRecognitionMethod
+  label: string
+  note: string
+}> = [
+  { value: 'vision', label: '视觉模型', note: '兼容图像输入的模型接口' },
+  { value: 'ttshitu', label: '图鉴', note: '图鉴验证码识别接口' },
+  { value: 'chaojiying', label: '超级鹰', note: '超级鹰验证码识别接口' },
+]
+
+function captchaIdentity(settings: CaptchaRecognizerSettings): CaptchaRecognizerIdentity {
+  return {
+    endpoint: settings.接口地址,
+    model: settings.模型,
+    method: settings.识别方式,
+  }
+}
+
+function sameCaptchaIdentity(
+  left: CaptchaRecognizerIdentity | null,
+  right: CaptchaRecognizerIdentity,
+): boolean {
+  return left !== null
+    && left.endpoint === right.endpoint.trim()
+    && left.model === right.model.trim()
+    && left.method === right.method
+}
+
 function CaptchaSection() {
   const fieldId = useId()
+  const backupId = useRef(0)
   const captcha = useApiResource(api.getCaptcha)
   const [endpoint, setEndpoint] = useState('')
   const [model, setModel] = useState('')
+  const [method, setMethod] = useState<CaptchaRecognitionMethod>('vision')
+  const [currentSecret, setCurrentSecret] = useState('')
+  const [originalPrimary, setOriginalPrimary] = useState<CaptchaRecognizerIdentity | null>(null)
   const [newSecret, setNewSecret] = useState('')
+  const [backups, setBackups] = useState<CaptchaBackupDraft[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [requestErrors, setRequestErrors] = useState<string[] | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -380,22 +428,99 @@ function CaptchaSection() {
     if (captcha.status === 'success') {
       setEndpoint(captcha.data.接口地址)
       setModel(captcha.data.模型)
+      setMethod(captcha.data.识别方式)
+      setCurrentSecret(captcha.data.密钥)
+      setOriginalPrimary(captchaIdentity(captcha.data))
+      setNewSecret('')
+      setBackups(captcha.data.备用识别.map((recognizer, index) => ({
+        id: `${fieldId}-saved-backup-${index}`,
+        ...captchaIdentity(recognizer),
+        currentSecret: recognizer.密钥,
+        newSecret: '',
+        original: captchaIdentity(recognizer),
+      })))
     }
-  }, [captcha.data, captcha.status])
+  }, [captcha.data, captcha.status, fieldId])
+
+  function clearFeedback() {
+    setRequestErrors(null)
+    setNotice(null)
+  }
+
+  function updateBackup(id: string, patch: Partial<CaptchaBackupDraft>) {
+    setBackups((current) => current.map((draft) => (
+      draft.id === id ? { ...draft, ...patch } : draft
+    )))
+    clearFeedback()
+  }
+
+  function addBackup() {
+    backupId.current += 1
+    setBackups((current) => [
+      ...current,
+      {
+        id: `${fieldId}-new-backup-${backupId.current}`,
+        endpoint: '',
+        model: '',
+        method: 'vision',
+        currentSecret: '',
+        newSecret: '',
+        original: null,
+      },
+    ])
+    clearFeedback()
+  }
+
+  function removeUnsavedBackup(id: string) {
+    setBackups((current) => current.filter((draft) => draft.id !== id || draft.original !== null))
+    clearFeedback()
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setRequestErrors(null)
     setNotice(null)
-    if (!endpoint.trim() || !model.trim()) {
-      setRequestErrors(['接口地址和模型都必须填写。'])
+    const errors: string[] = []
+    const primaryIdentity = { endpoint, model, method }
+    if (!endpoint.trim()) {
+      errors.push('主识别服务的接口地址不能为空。')
+    }
+    if (method === 'vision' && !model.trim()) {
+      errors.push('主识别服务使用视觉模型时，必须填写模型。')
+    }
+    if (!newSecret.trim() && (!currentSecret.trim() || !sameCaptchaIdentity(originalPrimary, primaryIdentity))) {
+      errors.push('主识别服务是首次配置或已更换服务，请填写新密钥。')
+    }
+
+    backups.forEach((draft, index) => {
+      const label = `备用识别 ${index + 1}`
+      if (!draft.endpoint.trim()) {
+        errors.push(`${label} 的接口地址不能为空。`)
+      }
+      if (draft.method === 'vision' && !draft.model.trim()) {
+        errors.push(`${label} 使用视觉模型时，必须填写模型。`)
+      }
+      if (!draft.newSecret.trim() && (!draft.currentSecret.trim() || !sameCaptchaIdentity(draft.original, draft))) {
+        errors.push(`${label} 是新增或已更换的服务，请填写新密钥。`)
+      }
+    })
+
+    if (errors.length > 0) {
+      setRequestErrors(errors)
       return
     }
 
     const input: CaptchaSettingsInput = {
       接口地址: endpoint.trim(),
       模型: model.trim(),
+      识别方式: method,
       密钥: newSecret.trim(),
+      备用识别: backups.map((draft) => ({
+        接口地址: draft.endpoint.trim(),
+        模型: draft.model.trim(),
+        识别方式: draft.method,
+        密钥: draft.newSecret.trim(),
+      })),
     }
 
     setSubmitting(true)
@@ -406,10 +531,13 @@ function CaptchaSection() {
         return
       }
       setNewSecret('')
+      setBackups((current) => current.map((draft) => ({ ...draft, newSecret: '' })))
+      const changedSecretCount = Number(input.密钥.length > 0)
+        + input.备用识别.filter((recognizer) => recognizer.密钥.length > 0).length
       setNotice(
-        input.密钥.length > 0
-          ? '验证码接口已写入；密钥仍只以脱敏形式显示。'
-          : '验证码接口已写入；空白密钥没有覆盖现值。',
+        changedSecretCount > 0
+          ? `验证码服务已写入，更新了 ${changedSecretCount} 个密钥；明文不会回显。`
+          : '验证码服务已写入；空白密钥没有覆盖现值。',
       )
       captcha.reload()
     } catch {
@@ -424,7 +552,7 @@ function CaptchaSection() {
       <header className="section-heading">
         <div>
           <h2 id="captcha-title">验证码服务</h2>
-          <p>后端不下发明文密钥；新密钥留空时只更新其他字段。</p>
+          <p>配置主识别服务与按顺序降级的备用服务；后端只返回脱敏密钥。</p>
         </div>
       </header>
 
@@ -442,7 +570,30 @@ function CaptchaSection() {
       )}
       {captcha.status === 'success' && (
         <form className="runtime-form captcha-form" onSubmit={handleSubmit}>
+          <div className="captcha-group-heading">
+            <div>
+              <span>PRIMARY</span>
+              <strong>主识别服务</strong>
+            </div>
+            <small>每次识别先走这一条</small>
+          </div>
           <div className="captcha-settings-list">
+            <label className="captcha-setting-row" htmlFor={`${fieldId}-method`}>
+              <span>识别方式</span>
+              <select
+                id={`${fieldId}-method`}
+                value={method}
+                onChange={(event) => {
+                  setMethod(event.target.value as CaptchaRecognitionMethod)
+                  clearFeedback()
+                }}
+              >
+                {captchaMethods.map((option) => (
+                  <option key={option.value} value={option.value}>{option.label}</option>
+                ))}
+              </select>
+              <small>{captchaMethods.find((option) => option.value === method)?.note}</small>
+            </label>
             <label className="captcha-setting-row" htmlFor={`${fieldId}-endpoint`}>
               <span>接口地址</span>
               <input
@@ -452,8 +603,7 @@ function CaptchaSection() {
                 value={endpoint}
                 onChange={(event) => {
                   setEndpoint(event.target.value)
-                  setRequestErrors(null)
-                  setNotice(null)
+                  clearFeedback()
                 }}
               />
               <small>HTTPS 接口地址</small>
@@ -463,19 +613,19 @@ function CaptchaSection() {
               <input
                 id={`${fieldId}-model`}
                 type="text"
-                required
+                required={method === 'vision'}
                 value={model}
+                placeholder={method === 'vision' ? '填写模型名称' : '该服务不需要时可留空'}
                 onChange={(event) => {
                   setModel(event.target.value)
-                  setRequestErrors(null)
-                  setNotice(null)
+                  clearFeedback()
                 }}
               />
-              <small>由接口提供方定义</small>
+              <small>{method === 'vision' ? '由接口提供方定义' : '当前识别方式通常无需模型名'}</small>
             </label>
             <div className="captcha-setting-row captcha-secret-mask">
               <span>当前密钥</span>
-              <code>{captcha.data.密钥}</code>
+              <code>{currentSecret || '尚未配置'}</code>
               <small>只读脱敏值</small>
             </div>
             <label className="captcha-setting-row" htmlFor={`${fieldId}-secret`}>
@@ -488,12 +638,105 @@ function CaptchaSection() {
                 placeholder="留空表示不修改"
                 onChange={(event) => {
                   setNewSecret(event.target.value)
-                  setRequestErrors(null)
-                  setNotice(null)
+                  clearFeedback()
                 }}
               />
               <small>填写后覆盖，提交后仍不回显明文</small>
             </label>
+          </div>
+          <div className="captcha-backup-section">
+            <div className="captcha-backup-heading">
+              <div>
+                <span>FALLBACK CHAIN</span>
+                <strong>备用识别</strong>
+              </div>
+              <button type="button" className="quiet-action captcha-add-button" onClick={addBackup}>
+                + 添加备用服务
+              </button>
+            </div>
+            <p className="captcha-backup-note">
+              备用项按显示顺序尝试。已保存项目必须保持顺序；更换其方式、地址或模型时，请同时填写该项的新密钥。
+            </p>
+            {backups.length === 0 && (
+              <div className="captcha-backup-empty">当前没有备用服务，主服务失败时不会自动切换。</div>
+            )}
+            {backups.map((draft, index) => (
+              <section className="captcha-backup-card" key={draft.id} aria-labelledby={`${draft.id}-title`}>
+                <header>
+                  <div>
+                    <span>{String(index + 1).padStart(2, '0')}</span>
+                    <strong id={`${draft.id}-title`}>备用识别 {index + 1}</strong>
+                    <small>{draft.original === null ? '未保存' : '已保存'}</small>
+                  </div>
+                  {draft.original === null && (
+                    <button
+                      type="button"
+                      className="quiet-action"
+                      onClick={() => removeUnsavedBackup(draft.id)}
+                    >
+                      移除未保存项
+                    </button>
+                  )}
+                </header>
+                <div className="captcha-settings-list">
+                  <label className="captcha-setting-row" htmlFor={`${draft.id}-method`}>
+                    <span>识别方式</span>
+                    <select
+                      id={`${draft.id}-method`}
+                      value={draft.method}
+                      onChange={(event) => updateBackup(draft.id, {
+                        method: event.target.value as CaptchaRecognitionMethod,
+                      })}
+                    >
+                      {captchaMethods.map((option) => (
+                        <option key={option.value} value={option.value}>{option.label}</option>
+                      ))}
+                    </select>
+                    <small>{captchaMethods.find((option) => option.value === draft.method)?.note}</small>
+                  </label>
+                  <label className="captcha-setting-row" htmlFor={`${draft.id}-endpoint`}>
+                    <span>接口地址</span>
+                    <input
+                      id={`${draft.id}-endpoint`}
+                      type="url"
+                      required
+                      value={draft.endpoint}
+                      onChange={(event) => updateBackup(draft.id, { endpoint: event.target.value })}
+                    />
+                    <small>HTTPS 接口地址</small>
+                  </label>
+                  <label className="captcha-setting-row" htmlFor={`${draft.id}-model`}>
+                    <span>识别模型</span>
+                    <input
+                      id={`${draft.id}-model`}
+                      type="text"
+                      required={draft.method === 'vision'}
+                      value={draft.model}
+                      placeholder={draft.method === 'vision' ? '填写模型名称' : '该服务不需要时可留空'}
+                      onChange={(event) => updateBackup(draft.id, { model: event.target.value })}
+                    />
+                    <small>{draft.method === 'vision' ? '由接口提供方定义' : '当前识别方式通常无需模型名'}</small>
+                  </label>
+                  <div className="captcha-setting-row captcha-secret-mask">
+                    <span>当前密钥</span>
+                    <code>{draft.currentSecret || '尚未配置'}</code>
+                    <small>只读脱敏值</small>
+                  </div>
+                  <label className="captcha-setting-row" htmlFor={`${draft.id}-secret`}>
+                    <span>新密钥</span>
+                    <input
+                      id={`${draft.id}-secret`}
+                      type="password"
+                      autoComplete="new-password"
+                      value={draft.newSecret}
+                      placeholder={draft.original === null ? '新增项必须填写' : '留空表示不修改'}
+                      onChange={(event) => updateBackup(draft.id, { newSecret: event.target.value })}
+                    />
+                    <small>只提交本次输入，不会把脱敏值回传</small>
+                  </label>
+                </div>
+              </section>
+            ))}
           </div>
           <div className="runtime-form-actions">
             <button type="submit" className="primary-action" disabled={submitting}>

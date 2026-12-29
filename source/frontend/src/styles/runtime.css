@@ -41,6 +41,7 @@
 .runtime-field textarea,
 .schedule-row input,
 .captcha-setting-row input,
+.captcha-setting-row select,
 .model-setting-row input,
 .model-setting-row select,
 .usage-toolbar input,
@@ -58,6 +59,7 @@
 .runtime-field select,
 .schedule-row input,
 .captcha-setting-row input,
+.captcha-setting-row select,
 .model-setting-row input,
 .model-setting-row select,
 .usage-toolbar input,
@@ -76,6 +78,7 @@
 .runtime-field textarea:focus,
 .schedule-row input:focus,
 .captcha-setting-row input:focus,
+.captcha-setting-row select:focus,
 .model-setting-row input:focus,
 .model-setting-row select:focus,
 .usage-toolbar input:focus,
@@ -242,6 +245,103 @@
 
 .captcha-settings-list {
   display: grid;
+}
+
+.captcha-group-heading,
+.captcha-backup-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 0.9rem;
+  border-bottom: 1px solid var(--line-strong);
+  background: linear-gradient(90deg, rgba(23, 76, 58, 0.08), transparent 74%);
+}
+
+.captcha-group-heading > div,
+.captcha-backup-heading > div,
+.captcha-backup-card > header > div {
+  display: flex;
+  align-items: baseline;
+  gap: 0.65rem;
+}
+
+.captcha-group-heading span,
+.captcha-backup-heading span,
+.captcha-backup-card > header span {
+  color: var(--cinnabar);
+  font-family: var(--mono);
+  font-size: 0.55rem;
+  letter-spacing: 0.12em;
+}
+
+.captcha-group-heading strong,
+.captcha-backup-heading strong,
+.captcha-backup-card > header strong {
+  font-family: var(--serif);
+  font-size: 0.86rem;
+}
+
+.captcha-group-heading small,
+.captcha-backup-card > header small {
+  color: var(--ink-faint);
+  font-size: 0.6rem;
+}
+
+.captcha-backup-section {
+  margin-top: 1rem;
+  border-top: 1px solid var(--line-strong);
+}
+
+.captcha-backup-heading {
+  background: linear-gradient(90deg, rgba(182, 91, 55, 0.08), transparent 74%);
+}
+
+.captcha-add-button {
+  min-height: 2.25rem;
+  padding: 0.45rem 0.75rem;
+  font-size: 0.66rem;
+}
+
+.captcha-backup-note,
+.captcha-backup-empty {
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  color: var(--ink-muted);
+  font-size: 0.64rem;
+  line-height: 1.65;
+}
+
+.captcha-backup-note {
+  border-bottom: 1px dotted var(--line-strong);
+}
+
+.captcha-backup-empty {
+  border-left: 3px solid var(--ochre);
+  background: rgba(238, 225, 191, 0.25);
+}
+
+.captcha-backup-card {
+  margin: 0.85rem;
+  border: 1px solid var(--line-strong);
+  background: rgba(250, 247, 238, 0.68);
+  box-shadow: 0.35rem 0.35rem 0 rgba(23, 76, 58, 0.035);
+}
+
+.captcha-backup-card > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3.15rem;
+  padding: 0.55rem 0.75rem;
+  border-bottom: 1px dotted var(--line-strong);
+}
+
+.captcha-backup-card > header .quiet-action {
+  min-height: 2rem;
+  padding: 0.38rem 0.65rem;
+  font-size: 0.62rem;
 }
 
 .model-settings-list {
@@ -604,6 +704,25 @@
 
   .captcha-setting-row small {
     justify-self: start;
+  }
+
+  .captcha-group-heading,
+  .captcha-backup-heading,
+  .captcha-backup-card > header {
+    align-items: flex-start;
+  }
+
+  .captcha-backup-heading,
+  .captcha-backup-card > header {
+    flex-direction: column;
+  }
+
+  .captcha-add-button {
+    width: 100%;
+  }
+
+  .captcha-backup-card {
+    margin-inline: 0.65rem;
   }
 
   .model-setting-row small {
