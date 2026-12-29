@@ -542,7 +542,7 @@ from datetime import date, time as time_of_day, timedelta
 from zhixing import scheduler
 
 # 配置校验:一次报全部问题
-_, cfg_problems = scheduler.validate_config(["09:15", "09:15", "9:99", "", "13:30"])
+_, cfg_problems = scheduler.validate_config(["09:15", "09:15", "9:99", "", "08:30"])
 check(f"非法调度配置一次报全部原因(收到 {len(cfg_problems)} 条)", len(cfg_problems) >= 4)
 
 check("时点必须升序",
@@ -951,7 +951,7 @@ check("改时点不写原因被拒",
            body={"时点": ["09:15", "09:45", "11:00", "13:30", "14:40", "15:30"]})
       .payload["error"]["code"] == "REASON_REQUIRED")
 BAD_SCHED = call("PUT", "/api/settings/schedule", body={
-    "时点": ["09:15", "09:15", "11:00", "25:99", "14:40"], "原因": "演示",
+    "时点": ["09:15", "09:15", "11:00", "25:99", "10:40"], "原因": "演示",
 })
 check(f"非法时点一次报全部问题(实得 {len(BAD_SCHED.payload['error'].get('问题', []))} 条)",
       len(BAD_SCHED.payload["error"]["问题"]) >= 3)

@@ -65,10 +65,10 @@ from .guards import default_is_trading_day
 logger = logging.getLogger("zhixing.scheduler")
 
 
-#: 每个交易日的时点数量。写死是刻意的:界面上是六个固定输入框,
-#: 契约 2 的 ``/api/settings/schedule`` 也按六个定义。
-#: 要改数量得同时改契约、前端和这里,改不动正是想要的效果。
+#: 默认每个交易日的时点数量(兼容旧引用),实际允许范围见 ``MIN_SLOT_COUNT`` ~ ``MAX_SLOT_COUNT``。
 SLOT_COUNT: Final[int] = 6
+MIN_SLOT_COUNT: Final[int] = 1
+MAX_SLOT_COUNT: Final[int] = 12
 
 
 # ---------------------------------------------------------------------------
@@ -134,8 +134,10 @@ def parse_times(raw: Sequence[str]) -> tuple[tuple[time, ...], list[str]]:
     """
     problems: list[str] = []
 
-    if len(raw) != SLOT_COUNT:
-        problems.append(f"必须恰好 {SLOT_COUNT} 个时点,收到 {len(raw)} 个")
+    if not (MIN_SLOT_COUNT <= len(raw) <= MAX_SLOT_COUNT):
+        problems.append(
+            f"时点数量须在 {MIN_SLOT_COUNT} 到 {MAX_SLOT_COUNT} 个之间,收到 {len(raw)} 个"
+        )
 
     parsed: list[tuple[int, time]] = []
     for i, item in enumerate(raw):

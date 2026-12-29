@@ -24,28 +24,16 @@ export interface ScheduleSettingsInput {
   原因: string
 }
 
-export type CaptchaRecognitionMethod = 'vision' | 'ttshitu' | 'chaojiying'
-
-export interface CaptchaRecognizerSettings {
+export interface CaptchaSettings {
   接口地址: string
   模型: string
-  识别方式: CaptchaRecognitionMethod
   密钥: string
 }
 
-export interface CaptchaRecognizerInput {
+export interface CaptchaSettingsInput {
   接口地址: string
   模型: string
-  识别方式: CaptchaRecognitionMethod
   密钥: string
-}
-
-export interface CaptchaSettings extends CaptchaRecognizerSettings {
-  备用识别: CaptchaRecognizerSettings[]
-}
-
-export interface CaptchaSettingsInput extends CaptchaRecognizerInput {
-  备用识别: CaptchaRecognizerInput[]
 }
 
 export interface BrokerSettings {
@@ -232,20 +220,20 @@ function scheduleProblems(settings: ScheduleSettingsInput): ApiProblem[] {
   const allTimesHaveValidFormat =
     allTimesAreStrings && times.every((time) => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(time))
 
-  if (!Array.isArray(rawTimes) || rawTimes.length !== 6) {
-    problems.push({ code: 'INVALID_SCHEDULE', message: '调度计划必须恰好包含六个时点。' })
+  if (!Array.isArray(rawTimes) || rawTimes.length < 1 || rawTimes.length > 12) {
+    problems.push({ code: 'INVALID_SCHEDULE', message: '调度计划须包含 1 到 12 个时点。' })
   }
   if (!allTimesHaveValidFormat) {
     problems.push({ code: 'INVALID_SCHEDULE', message: '每个调度时点都必须是合法的 HH:MM。' })
   }
   if (allTimesAreStrings && new Set(times).size !== times.length) {
-    problems.push({ code: 'INVALID_SCHEDULE', message: '六个调度时点不能重复。' })
+    problems.push({ code: 'INVALID_SCHEDULE', message: '调度时点不能重复。' })
   }
   if (
     allTimesHaveValidFormat &&
     times.some((time, index) => index > 0 && time <= (times[index - 1] ?? ''))
   ) {
-    problems.push({ code: 'INVALID_SCHEDULE', message: '六个调度时点必须按时间升序排列。' })
+    problems.push({ code: 'INVALID_SCHEDULE', message: '调度时点必须按时间升序排列。' })
   }
 
   const reason: unknown = settings.原因
@@ -401,9 +389,9 @@ export function createRuntimeFixtureApi(
   let scheduleState = initialSchedule.ok
     ? structuredClone(initialSchedule.data)
     : { 时点: [] }
-  let captchaState: CaptchaSettings = initialCaptcha.ok
+  let captchaState = initialCaptcha.ok
     ? structuredClone(initialCaptcha.data)
-    : { 接口地址: '', 模型: '', 识别方式: 'vision', 密钥: '', 备用识别: [] }
+    : { 接口地址: '', 模型: '', 密钥: 'sk-********' }
   let brokerState = initialBroker.ok
     ? structuredClone(initialBroker.data)
     : {
@@ -455,49 +443,14 @@ export function createRuntimeFixtureApi(
 
     putCaptcha: (settings) => {
       const problems: ApiProblem[] = []
-      const methods: CaptchaRecognitionMethod[] = ['vision', 'ttshitu', 'chaojiying']
-      const validateRecognizer = (
-        recognizer: CaptchaRecognizerInput | undefined,
-        label: string,
-        current: CaptchaRecognizerSettings | undefined,
-        requireIdentityMatch: boolean,
-      ) => {
-        if (!recognizer || typeof recognizer !== 'object') {
-          problems.push({ code: 'INVALID_CAPTCHA_SETTINGS', message: `${label}必须是对象。` })
-          return
-        }
-        if (typeof recognizer.接口地址 !== 'string' || !recognizer.接口地址.trim()) {
-          problems.push({ code: 'INVALID_CAPTCHA_SETTINGS', message: `${label}接口地址不能为空。` })
-        }
-        if (!methods.includes(recognizer.识别方式)) {
-          problems.push({ code: 'INVALID_CAPTCHA_SETTINGS', message: `${label}识别方式不受支持。` })
-        }
-        if (recognizer.识别方式 === 'vision' && (typeof recognizer.模型 !== 'string' || !recognizer.模型.trim())) {
-          problems.push({ code: 'INVALID_CAPTCHA_SETTINGS', message: `${label}使用视觉模型时必须填写模型。` })
-        } else if (typeof recognizer.模型 !== 'string') {
-          problems.push({ code: 'INVALID_CAPTCHA_SETTINGS', message: `${label}模型必须是字符串。` })
-        }
-        if (typeof recognizer.密钥 !== 'string') {
-          problems.push({ code: 'INVALID_CAPTCHA_SETTINGS', message: `${label}密钥必须是字符串。` })
-          return
-        }
-
-        const sameRecognizer = current
-          && current.接口地址 === recognizer.接口地址.trim()
-          && current.模型 === recognizer.模型.trim()
-          && current.识别方式 === recognizer.识别方式
-        if (!recognizer.密钥.trim() && (!current?.密钥 || (requireIdentityMatch && !sameRecognizer))) {
-          problems.push({ code: 'INVALID_CAPTCHA_SETTINGS', message: `${label}是新配置，必须填写密钥。` })
-        }
+      if (typeof settings.接口地址 !== 'string' || !settings.接口地址.trim()) {
+        problems.push({ code: 'INVALID_CAPTCHA_SETTINGS', message: '验证码接口地址不能为空。' })
       }
-
-      validateRecognizer(settings, '主识别服务', captchaState, false)
-      if (!Array.isArray(settings.备用识别)) {
-        problems.push({ code: 'INVALID_CAPTCHA_SETTINGS', message: '备用识别必须是数组。' })
-      } else {
-        settings.备用识别.forEach((recognizer, index) => {
-          validateRecognizer(recognizer, `备用识别第 ${index + 1} 条`, captchaState.备用识别[index], true)
-        })
+      if (typeof settings.模型 !== 'string' || !settings.模型.trim()) {
+        problems.push({ code: 'INVALID_CAPTCHA_SETTINGS', message: '验证码识别模型不能为空。' })
+      }
+      if (typeof settings.密钥 !== 'string') {
+        problems.push({ code: 'INVALID_CAPTCHA_SETTINGS', message: '密钥必须是字符串，留空表示不修改。' })
       }
       if (problems.length > 0) {
         return failure(
@@ -511,22 +464,10 @@ export function createRuntimeFixtureApi(
       }
 
       const nextSecret = settings.密钥.trim()
-      const nextBackups = settings.备用识别.length === 0
-        ? captchaState.备用识别
-        : settings.备用识别.map((recognizer, index) => ({
-            接口地址: recognizer.接口地址.trim(),
-            模型: recognizer.模型.trim(),
-            识别方式: recognizer.识别方式,
-            密钥: recognizer.密钥.trim()
-              ? maskSecret(recognizer.密钥.trim())
-              : captchaState.备用识别[index]?.密钥 ?? '',
-          }))
       captchaState = {
         接口地址: settings.接口地址.trim(),
         模型: settings.模型.trim(),
-        识别方式: settings.识别方式,
         密钥: nextSecret ? maskSecret(nextSecret) : captchaState.密钥,
-        备用识别: nextBackups,
       }
       return writeSuccess()
     },
