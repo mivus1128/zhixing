@@ -14,8 +14,11 @@ export type ApiResponse<T> = ApiSuccess<T> | ApiFailure
 
 export type SystemName = 'zhixing' | 'tradepilot'
 export type Market = 'SH' | 'SZ'
+export type CatalogMarket = Market | 'MACRO'
 export type AssetType = 'ETF' | '股票'
+export type CatalogAssetType = AssetType | '外汇' | '指数' | '大宗商品' | '股指期货' | (string & {})
 export type TradeObjectType = '交易标的' | '行情对象'
+export type CatalogObjectType = TradeObjectType | '宏观对象'
 export type Operation = 'buy' | 'sell' | 'hold' | 'cancel'
 export type InstructionAction = Exclude<Operation, 'hold'>
 export type InstructionStatus =
@@ -51,21 +54,24 @@ export interface Position {
 
 export interface TradeObject {
   object_id: string
-  market: Market
+  market: CatalogMarket
   symbol: string
   名称: string
-  类型: TradeObjectType
-  资产类型: AssetType
+  类型: CatalogObjectType
+  资产类型: CatalogAssetType
   交易单位: number
   持仓: Position | null
   最新切片时间: string | null
   是否当日行情: boolean
 }
 
-export type TradeObjectDraft = Pick<
-  TradeObject,
-  'market' | 'symbol' | '名称' | '类型' | '资产类型'
->
+export interface TradeObjectDraft {
+  market: Market
+  symbol: string
+  名称: string
+  类型: TradeObjectType
+  资产类型: AssetType
+}
 
 export interface AccountSummary {
   采集时间: string

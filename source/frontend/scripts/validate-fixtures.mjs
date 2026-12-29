@@ -3,6 +3,15 @@ import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 import { createFixtureClient } from '../src/api/fixtureClient.ts'
 import { validateTradeObjectDraft } from '../src/lib/objectDraft.ts'
+import {
+  buildCategoryOptions,
+  collectAssetTypeOptions,
+  collectMarketOptions,
+  defaultObjectFilter,
+  filterTradeObjects,
+  hasActiveObjectFilter,
+  isBackgroundObject,
+} from '../src/lib/objectFilter.ts'
 
 const frontendRoot = fileURLToPath(new URL('../', import.meta.url))
 
@@ -957,6 +966,104 @@ assert(
     deleteDialogSource,
   ),
   '删除行情对象时必须明确说明持仓不适用',
+)
+
+const filterSampleObjects = [
+  {
+    object_id: 'SH_000001',
+    market: 'SH',
+    symbol: '000001',
+    名称: '上证指数',
+    类型: '行情对象',
+    资产类型: '股票',
+    交易单位: 100,
+    持仓: null,
+    最新切片时间: null,
+    是否当日行情: false,
+  },
+  {
+    object_id: 'FX_USDCNH',
+    market: 'MACRO',
+    symbol: 'USDCNH',
+    名称: '离岸人民币',
+    类型: '宏观对象',
+    资产类型: '外汇',
+    交易单位: 1,
+    持仓: null,
+    最新切片时间: null,
+    是否当日行情: false,
+  },
+  {
+    object_id: 'SH_512800',
+    market: 'SH',
+    symbol: '512800',
+    名称: '银行ETF',
+    类型: '交易标的',
+    资产类型: 'ETF',
+    交易单位: 100,
+    持仓: null,
+    最新切片时间: null,
+    是否当日行情: false,
+  },
+  {
+    object_id: 'SZ_159941',
+    market: 'SZ',
+    symbol: '159941',
+    名称: '纳指ETF',
+    类型: '交易标的',
+    资产类型: 'ETF',
+    交易单位: 100,
+    持仓: null,
+    最新切片时间: null,
+    是否当日行情: false,
+  },
+]
+assert(
+  JSON.stringify(
+    filterTradeObjects(filterSampleObjects, defaultObjectFilter).map((item) => item.object_id),
+  ) === JSON.stringify(['SH_512800', 'SZ_159941', 'SH_000001', 'FX_USDCNH']),
+  '标的默认展示必须按 交易标的 → 行情对象 → 宏观对象 稳定归类排序',
+)
+assert(
+  JSON.stringify(
+    buildCategoryOptions(filterSampleObjects).map((item) => [item.value, item.count]),
+  ) === JSON.stringify([['全部', 4], ['交易标的', 2], ['行情对象', 1], ['宏观对象', 1]]),
+  '标的分类计数必须准确覆盖全部、交易标的、行情对象与宏观对象',
+)
+assert(
+  JSON.stringify(collectAssetTypeOptions(filterSampleObjects)) ===
+    JSON.stringify(['ETF', '股票', '外汇']),
+  '资产类型筛选项必须按约定顺序去重汇总',
+)
+assert(
+  JSON.stringify(collectMarketOptions(filterSampleObjects)) ===
+    JSON.stringify(['SH', 'SZ', 'MACRO']),
+  '市场筛选项必须按 SH/SZ/MACRO 顺序去重汇总',
+)
+assert(
+  !hasActiveObjectFilter(defaultObjectFilter) &&
+    hasActiveObjectFilter({ ...defaultObjectFilter, category: '交易标的' }),
+  '筛选激活状态判断必须准确',
+)
+assert(
+  filterTradeObjects(filterSampleObjects, {
+    category: '交易标的',
+    assetType: 'ETF',
+    market: 'SH',
+    keyword: '银行',
+  }).map((item) => item.object_id).join(',') === 'SH_512800',
+  '组合分类、资产类型、市场与关键词筛选必须生效',
+)
+assert(
+  !isBackgroundObject(filterSampleObjects[2]) &&
+    isBackgroundObject(filterSampleObjects[0]) &&
+    isBackgroundObject(filterSampleObjects[1]),
+  '行情对象与宏观对象均必须识别为背景对象',
+)
+assert(
+  objectsPageSource.includes('className="objects-toolbar"') &&
+    objectsPageSource.includes('className="objects-category-tabs"'),
+  '标的页必须包含分类筛选工具栏',
 )
 
 const historySource = await readFile(path.join(sourceRoot, 'api', 'history.ts'), 'utf8')

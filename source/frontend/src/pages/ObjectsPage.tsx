@@ -1,6 +1,7 @@
 import {
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -27,10 +28,23 @@ import {
   type TradeObjectDraftField,
   type TradeObjectFormState,
 } from '../lib/objectDraft'
+import {
+  buildCategoryOptions,
+  collectAssetTypeOptions,
+  collectMarketOptions,
+  defaultObjectFilter,
+  filterTradeObjects,
+  hasActiveObjectFilter,
+  isBackgroundObject,
+  matchesObjectFilter,
+  type ObjectFilterState,
+} from '../lib/objectFilter'
 
 type EditorState =
   | { kind: 'create' }
   | { kind: 'edit'; object: TradeObject }
+
+const emptyObjects: readonly TradeObject[] = []
 
 const draftFields = [
   'market',
@@ -82,7 +96,10 @@ function ObjectEditor({
   state: EditorState
   objects: readonly TradeObject[]
   onCancel: () => void
-  onSaved: (message: string) => void
+  onSaved: (
+    message: string,
+    savedObject?: Pick<TradeObject, 'object_id' | 'market' | 'symbol' | '名称' | '类型' | '资产类型'>,
+  ) => void
 }) {
   const formId = useId()
   const summaryRef = useRef<HTMLDivElement>(null)
@@ -158,6 +175,13 @@ function ObjectEditor({
         state.kind === 'create'
           ? `已新增“${validation.draft.名称}”。`
           : `已保存“${validation.draft.名称}”的修改。`,
+        {
+          object_id:
+            state.kind === 'edit'
+              ? state.object.object_id
+              : `${validation.draft.market}_${validation.draft.symbol}`,
+          ...validation.draft,
+        },
       )
     } catch {
       setRequestError({
@@ -360,7 +384,8 @@ function ObjectRow({
   onEdit: (opener: HTMLButtonElement) => void
   onDelete: () => void
 }) {
-  const isMarketObject = object.类型 === '行情对象'
+  const isMarketObject = isBackgroundObject(object)
+  const isMacroObject = object.类型 === '宏观对象'
 
   return (
     <tr className={isMarketObject ? 'is-market-object' : ''} role="row">
@@ -377,7 +402,7 @@ function ObjectRow({
       <td data-label="资产 / 单位" role="cell">
         <span className="asset-unit">
           <strong>{object.资产类型}</strong>
-          <small>{formatNumber(object.交易单位)} 股/手</small>
+          <small>{isMacroObject ? '宏观参照' : `${formatNumber(object.交易单位)} 股/手`}</small>
         </span>
       </td>
       {isMarketObject ? (
@@ -502,6 +527,8 @@ function DeleteObjectDialog({
           <div><dt>类型</dt><dd>{object.类型}</dd></div>
           {object.类型 === '行情对象' ? (
             <div><dt>当前持仓</dt><dd>不适用（行情对象不可交易）</dd></div>
+          ) : object.类型 === '宏观对象' ? (
+            <div><dt>当前持仓</dt><dd>不适用（宏观对象不可交易）</dd></div>
           ) : object.持仓 === null ? (
             <>
               <div><dt>当前持仓</dt><dd className="holding-uncollected">未采集</dd></div>
@@ -567,9 +594,41 @@ export function ObjectsPage() {
   const [editor, setEditor] = useState<EditorState | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<TradeObject | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [filter, setFilter] = useState<ObjectFilterState>(defaultObjectFilter)
+  const filterId = useId()
   const editorOpenerRef = useRef<HTMLElement | null>(null)
   const ledgerHeadingRef = useRef<HTMLHeadingElement>(null)
-  const count = objects.status === 'success' ? objects.data.length : null
+  const allObjects = useMemo(
+    () => (objects.status === 'success' ? objects.data : emptyObjects),
+    [objects],
+  )
+  const count = objects.status === 'success' ? allObjects.length : null
+
+  const categoryOptions = useMemo(
+    () => buildCategoryOptions(allObjects),
+    [allObjects],
+  )
+  const availableAssetTypes = useMemo(
+    () => collectAssetTypeOptions(allObjects),
+    [allObjects],
+  )
+  const availableMarkets = useMemo(
+    () => collectMarketOptions(allObjects),
+    [allObjects],
+  )
+  const filteredObjects = useMemo(
+    () => filterTradeObjects(allObjects, filter),
+    [allObjects, filter],
+  )
+  const filterActive = hasActiveObjectFilter(filter)
+
+  function updateFilter(patch: Partial<ObjectFilterState>) {
+    setFilter((current) => ({ ...current, ...patch }))
+  }
+
+  function resetFilter() {
+    setFilter(defaultObjectFilter)
+  }
 
   function startEditor(next: EditorState, opener: HTMLElement) {
     editorOpenerRef.current = opener
@@ -588,10 +647,16 @@ export function ObjectsPage() {
     })
   }
 
-  function completeMutation(message: string) {
+  function completeMutation(
+    message: string,
+    savedObject?: Pick<TradeObject, 'object_id' | 'market' | 'symbol' | '名称' | '类型' | '资产类型'>,
+  ) {
     setNotice(message)
     setEditor(null)
     setDeleteTarget(null)
+    if (savedObject && !matchesObjectFilter(savedObject, filter)) {
+      setFilter(defaultObjectFilter)
+    }
     objects.reload()
     requestAnimationFrame(() => ledgerHeadingRef.current?.focus())
   }
@@ -600,8 +665,14 @@ export function ObjectsPage() {
     <section className="objects-page page-enter">
       <PageHeader
         title="标的管理"
-        description="维护交易标的和行情对象，查看当前持仓状态。"
-        aside={count === null ? '标的清单' : `共 ${count} 个`}
+        description="维护交易标的、行情对象与宏观对象，按分类筛选并查看持仓状态。"
+        aside={
+          count === null
+            ? '标的清单'
+            : filterActive
+              ? `已筛 ${filteredObjects.length} / ${count} 个`
+              : `共 ${count} 个`
+        }
       />
 
       {notice && <div className="mutation-notice" role="status">{notice}</div>}
@@ -661,40 +732,131 @@ export function ObjectsPage() {
           </div>
         )}
         {objects.status === 'success' && objects.data.length > 0 && (
-          <div className="objects-table-wrap">
-            <table className="objects-table" role="table">
-              <colgroup>
-                <col className="object-column-identity" />
-                <col className="object-column-type" />
-                <col className="object-column-asset" />
-                <col className="object-column-position" />
-                <col className="object-column-actions" />
-              </colgroup>
-              <thead role="rowgroup">
-                <tr role="row">
-                  <th scope="col" role="columnheader">标的</th>
-                  <th scope="col" role="columnheader">类型</th>
-                  <th scope="col" role="columnheader">资产 / 单位</th>
-                  <th scope="col" role="columnheader">持仓 / 可用</th>
-                  <th scope="col" role="columnheader">操作</th>
-                </tr>
-              </thead>
-              <tbody role="rowgroup">
-                {objects.data.map((object) => (
-                  <ObjectRow
-                    key={object.object_id}
-                    object={object}
-                    onEdit={(opener) => startEditor({ kind: 'edit', object }, opener)}
-                    onDelete={() => {
-                      setNotice(null)
-                      setEditor(null)
-                      setDeleteTarget(object)
-                    }}
+          <>
+            <div className="objects-toolbar" role="search" aria-label="标的分类筛选">
+              <div className="objects-category-tabs" role="group" aria-label="按对象类型筛选">
+                {categoryOptions.map((option) => {
+                  const active = filter.category === option.value
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      className={`objects-category-tab${active ? ' is-active' : ''}`}
+                      aria-pressed={active}
+                      onClick={() => updateFilter({ category: option.value })}
+                    >
+                      <span>{option.label}</span>
+                      <span className="objects-category-count">{option.count}</span>
+                    </button>
+                  )
+                })}
+              </div>
+
+              <div className="objects-filter-controls">
+                <label className="objects-filter-field" htmlFor={`${filterId}-asset`}>
+                  <span>资产类型</span>
+                  <select
+                    id={`${filterId}-asset`}
+                    value={filter.assetType}
+                    onChange={(event) => updateFilter({ assetType: event.target.value })}
+                  >
+                    <option value="全部">全部资产</option>
+                    {availableAssetTypes.map((assetType) => (
+                      <option key={assetType} value={assetType}>{assetType}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="objects-filter-field" htmlFor={`${filterId}-market`}>
+                  <span>市场</span>
+                  <select
+                    id={`${filterId}-market`}
+                    value={filter.market}
+                    onChange={(event) => updateFilter({ market: event.target.value })}
+                  >
+                    <option value="全部">全部市场</option>
+                    {availableMarkets.map((market) => (
+                      <option key={market} value={market}>{market}</option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="objects-filter-field is-search" htmlFor={`${filterId}-keyword`}>
+                  <span>搜索</span>
+                  <input
+                    id={`${filterId}-keyword`}
+                    type="search"
+                    value={filter.keyword}
+                    placeholder="代码或名称"
+                    autoComplete="off"
+                    onChange={(event) => updateFilter({ keyword: event.target.value })}
                   />
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </label>
+
+                {filterActive && (
+                  <button
+                    type="button"
+                    className="quiet-action objects-filter-reset"
+                    onClick={resetFilter}
+                  >
+                    重置筛选
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {filteredObjects.length === 0 ? (
+              <div className="objects-empty objects-filter-empty" role="status">
+                <span aria-hidden="true">○</span>
+                <div>
+                  <strong>当前筛选条件下没有匹配的标的</strong>
+                  <p>可以切换其他分类，或重置筛选查看全部 {allObjects.length} 个标的。</p>
+                </div>
+                <button
+                  type="button"
+                  className="quiet-action"
+                  onClick={resetFilter}
+                >
+                  显示全部
+                </button>
+              </div>
+            ) : (
+              <div className="objects-table-wrap">
+                <table className="objects-table" role="table">
+                  <colgroup>
+                    <col className="object-column-identity" />
+                    <col className="object-column-type" />
+                    <col className="object-column-asset" />
+                    <col className="object-column-position" />
+                    <col className="object-column-actions" />
+                  </colgroup>
+                  <thead role="rowgroup">
+                    <tr role="row">
+                      <th scope="col" role="columnheader">标的</th>
+                      <th scope="col" role="columnheader">类型</th>
+                      <th scope="col" role="columnheader">资产 / 单位</th>
+                      <th scope="col" role="columnheader">持仓 / 可用</th>
+                      <th scope="col" role="columnheader">操作</th>
+                    </tr>
+                  </thead>
+                  <tbody role="rowgroup">
+                    {filteredObjects.map((object) => (
+                      <ObjectRow
+                        key={object.object_id}
+                        object={object}
+                        onEdit={(opener) => startEditor({ kind: 'edit', object }, opener)}
+                        onDelete={() => {
+                          setNotice(null)
+                          setEditor(null)
+                          setDeleteTarget(object)
+                        }}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </>
         )}
       </section>
 
