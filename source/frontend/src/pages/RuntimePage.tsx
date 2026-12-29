@@ -7,6 +7,7 @@ import {
   type CaptchaRecognitionMethod,
   type CaptchaRecognizerSettings,
   type CaptchaSettingsInput,
+  type ModelReasoningEffort,
   type ModelSettingsDraft,
 } from '../api'
 import { PageHeader } from '../components/PageHeader'
@@ -792,6 +793,7 @@ function ModelSettingsSection() {
   const [model, setModel] = useState('')
   const [provider, setProvider] = useState('')
   const [protocol, setProtocol] = useState<NonNullable<ModelSettingsDraft['协议']>>('openai_chat')
+  const [reasoningEffort, setReasoningEffort] = useState<ModelReasoningEffort>('')
   const [newSecret, setNewSecret] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [requestErrors, setRequestErrors] = useState<string[] | null>(null)
@@ -803,6 +805,7 @@ function ModelSettingsSection() {
       setModel(modelSettings.data.模型)
       setProvider(modelSettings.data.提供方)
       setProtocol(modelSettings.data.协议)
+      setReasoningEffort(modelSettings.data.推理强度 ?? '')
       setNewSecret('')
     }
   }, [modelSettings.data, modelSettings.status])
@@ -820,6 +823,7 @@ function ModelSettingsSection() {
       模型: model,
       提供方: provider,
       协议: protocol,
+      推理强度: reasoningEffort,
       密钥: newSecret,
     }
     const validationErrors = validateModelSettings(input)
@@ -929,6 +933,25 @@ function ModelSettingsSection() {
                 <option value="anthropic_messages">anthropic_messages</option>
               </select>
               <small>这是线上传输格式，不是模型家族。</small>
+            </label>
+            <label className="model-setting-row" htmlFor={`${fieldId}-effort`}>
+              <span>推理强度</span>
+              <select
+                id={`${fieldId}-effort`}
+                value={reasoningEffort}
+                onChange={(event) => {
+                  setReasoningEffort(event.target.value as ModelReasoningEffort)
+                  clearFeedback()
+                }}
+              >
+                <option value="">默认（不传）</option>
+                <option value="low">low</option>
+                <option value="medium">medium</option>
+                <option value="high">high</option>
+                <option value="xhigh">xhigh</option>
+                <option value="max">max（最强）</option>
+              </select>
+              <small>仅 openai_chat 透传 reasoning_effort；留空则由模型侧自行决定。</small>
             </label>
             <div className="model-setting-row model-secret-mask">
               <span>当前密钥</span>

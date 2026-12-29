@@ -53,7 +53,7 @@ PROTOCOLS = ("openai_chat", "anthropic_messages")
 
 #: 支持的推理强度(OpenAI chat completions 的 ``reasoning_effort``)。
 #: None / 空串表示不传该字段,由模型侧自行决定默认档位。
-REASONING_EFFORTS = ("low", "medium", "high")
+REASONING_EFFORTS = ("low", "medium", "high", "xhigh", "max")
 
 
 class ModelError(RuntimeError):

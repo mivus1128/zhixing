@@ -107,6 +107,18 @@ class ReasoningEffortTests(unittest.TestCase):
         self.assertNotIn("reasoning_effort", req_default)
         self.assertNotIn("reasoning_effort", t_default.as_public())
 
+        for strong in ("xhigh", "max"):
+            t_strong = model.ModelTarget(
+                name="gpt-6.3-astra",
+                provider="relay",
+                base_url="https://example.com/v1",
+                reasoning_effort=strong,
+            )
+            self.assertEqual(
+                model.build_request(t_strong, system_prompt="sys", user_text="usr")["reasoning_effort"],
+                strong,
+            )
+
         with self.assertRaises(model.ModelError):
             model.ModelTarget(
                 name="gpt-6.2-sol",

@@ -375,6 +375,7 @@ export function createHttpClient(baseUrl: string): ApiClient {
           模型: settings.模型,
           提供方: settings.提供方,
           ...(settings.协议 === undefined ? {} : { 协议: settings.协议 }),
+          ...(settings.推理强度 === undefined ? {} : { 推理强度: settings.推理强度 }),
           密钥: settings.密钥,
         },
       ),

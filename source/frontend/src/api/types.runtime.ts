@@ -64,6 +64,8 @@ export interface BrokerSettingsInput {
 
 export type ModelProtocol = 'openai_chat' | 'anthropic_messages'
 
+export type ModelReasoningEffort = '' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+
 export type ModelTransport =
   | 'https'
   | 'http(本机回环,不出网卡)'
@@ -75,6 +77,7 @@ export interface ModelSettings {
   模型: string
   提供方: string
   协议: ModelProtocol
+  推理强度?: ModelReasoningEffort | undefined
   密钥: string
   传输: ModelTransport
 }
@@ -84,6 +87,7 @@ export interface ModelSettingsDraft {
   模型: string
   提供方: string
   协议?: ModelProtocol
+  推理强度?: ModelReasoningEffort | undefined
   密钥: string
 }
 
@@ -550,11 +554,14 @@ export function createRuntimeFixtureApi(
       }
 
       const nextSecret = settings.密钥.trim()
+      const nextEffort =
+        settings.推理强度 === undefined ? modelState.推理强度 : settings.推理强度
       modelState = {
         接口地址: settings.接口地址,
         模型: settings.模型,
         提供方: settings.提供方,
         协议: settings.协议 ?? 'openai_chat',
+        ...(nextEffort === undefined ? {} : { 推理强度: nextEffort }),
         密钥: nextSecret ? maskModelSecret(nextSecret) : modelState.密钥,
         传输: modelTransport(settings.接口地址),
       }
