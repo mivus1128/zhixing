@@ -70,8 +70,13 @@ QUOTE_PAUSE = 0.25
 #: 进模型的只有最近 60 根,见 ``quotes.MarketData.as_entry``。
 KLINE_LIMIT = 320
 
-#: 进模型上下文的日线根数。
+#: 进模型上下文的可交易标的日线根数。
 CONTEXT_BARS = 60
+
+#: 进模型上下文的大盘背景指数(非可交易行情对象)日线根数。
+#: 320 根日线的全套技术指标(含 MA120/MA250/250日分位)照常完整下发,
+#: 仅缩短共享段里重复发送 N 遍的原始 K 线长度。
+MARKET_CONTEXT_BARS = 10
 
 
 def is_st_name(name: str) -> bool:
@@ -166,7 +171,8 @@ def object_entry(data: ObjectData, *, today: date) -> dict[str, Any]:
         entry["行情"] = None
         entry["行情缺失原因"] = data.problem or "未知"
         return entry
-    entry["行情"] = data.market.as_entry(bars=CONTEXT_BARS)
+    bars_limit = CONTEXT_BARS if obj.is_tradable else MARKET_CONTEXT_BARS
+    entry["行情"] = data.market.as_entry(bars=bars_limit, compact=True)
     entry["技术指标"] = data.indicators.as_entry() if data.indicators else None
     entry["持仓"] = position_entry(data.position)
     return entry
@@ -330,6 +336,7 @@ def scope_entry(items: list[ObjectData], now: datetime) -> dict[str, Any]:
                       "原因": d.problem} for d in bad],
         "日线根数上限": KLINE_LIMIT,
         "进上下文的日线根数": CONTEXT_BARS,
+        "行情背景日线根数": MARKET_CONTEXT_BARS,
         "说明": "「没采到的」里的标的本轮不会被问及,也不会有指令。",
     }
 
@@ -660,7 +667,7 @@ class Collector:
 
 
 __all__ = [
-    "QUOTE_PAUSE", "KLINE_LIMIT", "CONTEXT_BARS",
+    "QUOTE_PAUSE", "KLINE_LIMIT", "CONTEXT_BARS", "MARKET_CONTEXT_BARS",
     "ACCOUNT_UNCONFIGURED", "ACCOUNT_LOGIN_FAILED", "ACCOUNT_QUERY_FAILED",
     "AccountProblem",
     "ObjectData", "Collector", "is_st_name",

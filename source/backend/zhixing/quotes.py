@@ -542,22 +542,52 @@ class MarketData:
     bars: tuple[Bar, ...]
     quote_is_today: bool
 
-    def as_entry(self, *, bars: int = 60) -> dict[str, Any]:
+    def as_entry(self, *, bars: int = 60, compact: bool = False) -> dict[str, Any]:
         """给模型上下文用的形状。
 
         日线只带最近 ``bars`` 根。全带上去(320 根)会把上下文撑爆,而
         指标已经在 ``indicators`` 里算过了——原始日线是给人和给模型看
         近期形态的,不是给模型自己算均线的。
+
+        ``compact=True`` 时用 ``日线列`` + 二维数组替代逐行重复键名的字典,
+        并省去整段全为 None 的可选列(如腾讯源恒空的成交额/换手率),无损压缩体积。
         """
-        return {
+        sliced = self.bars[-bars:] if bars > 0 else ()
+        entry: dict[str, Any] = {
             "快照": self.quote.as_entry(),
             "是否当日行情": self.quote_is_today,
             "行情状态": "当日行情" if self.quote_is_today else
                         f"非当日行情:数据源最新交易日为 {self.bars[-1].day if self.bars else '未知'}",
             "口径说明": MARKET_DATA_NOTE,
             "日线根数": len(self.bars),
-            "近期日线": [b.as_entry() for b in self.bars[-bars:]],
         }
+        if not compact:
+            entry["近期日线"] = [b.as_entry() for b in sliced]
+            return entry
+
+        cols = ["日期", "开", "收", "高", "低", "成交量"]
+        opt_specs = (
+            ("成交额", lambda b: plain(b.amount)),
+            ("涨跌幅", lambda b: plain(b.change_pct)),
+            ("换手率", lambda b: plain(b.turnover_pct)),
+        )
+        active_opts = [
+            (label, getter)
+            for label, getter in opt_specs
+            if any(getter(b) is not None for b in sliced)
+        ]
+        cols.extend(label for label, _ in active_opts)
+        rows = [
+            [
+                b.day, plain(b.open), plain(b.close), plain(b.high), plain(b.low),
+                plain(b.volume),
+                *(getter(b) for _, getter in active_opts),
+            ]
+            for b in sliced
+        ]
+        entry["日线列"] = cols
+        entry["近期日线"] = rows
+        return entry
 
 
 def fetch(

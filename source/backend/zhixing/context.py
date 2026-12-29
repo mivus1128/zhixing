@@ -49,7 +49,6 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import textwrap
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Mapping, Sequence
@@ -71,15 +70,14 @@ def _digest(text: str) -> str:
 
 
 def _render_field(key: str, value: Any) -> str:
-    """渲染成 `  "键": <值>`,值内部多行时缩进对齐。
+    """渲染成 `"键":<值>` 的紧凑 JSON 片段。
 
     序列化参数固定:`ensure_ascii=False`(中文不转义,省 token)、
+    `separators=(",",":")`(去掉仅供人工阅读的缩进空格与换行,显著降输入 token)、
     `sort_keys=False`(保留写入顺序,排序会打乱 _LAYOUT 的用心)。
     """
-    dumped = json.dumps(value, ensure_ascii=False, indent=2, sort_keys=False)
-    if "\n" in dumped:
-        dumped = textwrap.indent(dumped, "  ").lstrip()
-    return f'  {json.dumps(key, ensure_ascii=False)}: {dumped}'
+    dumped = json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=False)
+    return f'{json.dumps(key, ensure_ascii=False)}:{dumped}'
 
 
 # ---------------------------------------------------------------------------
@@ -140,10 +138,10 @@ def build_shared(
         "账户交易流水表": 账户交易流水表,
     }
 
-    parts = ["{\n"]
+    parts = ["{"]
     for key in _LAYOUT_SHARED:
         parts.append(_render_field(key, values[key]))
-        parts.append(",\n")
+        parts.append(",")
     rendered = "".join(parts)
 
     return SharedBlock(rendered=rendered, digest=_digest(rendered), _token=_SHARED_TOKEN)
@@ -195,9 +193,9 @@ def build_round(
     for object_id, payload in per_object.items():
         tail = (
             _render_field("交易对象数据", payload)
-            + ",\n"
+            + ","
             + _render_field("生成时间", stamp)
-            + "\n}"
+            + "}"
         )
         text = shared.rendered + tail
         prompts.append(
